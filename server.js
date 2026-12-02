@@ -235,7 +235,11 @@ const PRICES = {
   mc_coffee: 24, mc_tea: 24, mc_buttermilk: 22, mc_milk: 23, mc_samosa: 28,
   mc_boost: 30, mc_horlicks: 30, mc_badam: 30, mc_cookies: 15, mc_bajji: 15
 };
-const SNACK_IDS = new Set(['biscuits', 'peanuts', 'samosa', 'egg_puffs', 'paneer_puffs', 'masala_corn']);
+// Snack items bought by Admin are split among everyone in the session (includes Madras Coffee snacks)
+const SNACK_IDS = new Set([
+  'biscuits', 'peanuts', 'samosa', 'egg_puffs', 'paneer_puffs', 'masala_corn',
+  'mc_samosa', 'mc_cookies', 'mc_bajji'
+]);
 const DEFAULT_TOPUP = 400;
 
 function srvItemPrice(id) { return PRICES[id] || 0; }
