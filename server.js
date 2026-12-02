@@ -232,6 +232,7 @@ const PRICES = {
   tea: 16, coffee: 18, lemon_tea: 15, honey_tea: 18, buttermilk: 20,
   biscuits: 18, peanuts: 20, samosa: 15, egg_puffs: 15, paneer_puffs: 15, masala_corn: 32,
   horlicks: 22, boost: 22, badam: 22, cookies: 12, bajji: 12,
+  black_coffee: 14, black_tea: 14, sukku_water: 15,
   mc_coffee: 24, mc_tea: 24, mc_buttermilk: 22, mc_milk: 23, mc_samosa: 28,
   mc_boost: 30, mc_horlicks: 30, mc_badam: 30, mc_cookies: 15, mc_bajji: 15
 };
