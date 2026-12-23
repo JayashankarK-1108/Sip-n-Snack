@@ -1,4 +1,4 @@
-const CACHE = 'sip-n-snack-v5';
+const CACHE = 'sip-n-snack-v6';
 const SHELL = ['/', '/manifest.json', '/icon.svg'];
 
 // Install: cache the app shell

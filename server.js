@@ -32,6 +32,9 @@ async function initDB() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
+    -- Set when Admin places an order on behalf of an associate
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS placed_by TEXT;
+
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
       name TEXT UNIQUE NOT NULL,
@@ -107,11 +110,12 @@ app.post('/api/orders', async (req, res) => {
   // Store the price at order time so later price changes don't alter past deductions
   const itemsJson = JSON.stringify(items.map(i => ({ ...i, price: srvItemPrice(i.id) })));
   const clean = name.trim();
+  const placedBy = isAdminRequest(req) && clean.toLowerCase() !== ADMIN_NAME ? req.headers['x-user-name'] : null;
 
   try {
     const { rows } = await pool.query(
-      'INSERT INTO orders (name, date, time, items, total_items) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [clean, date, time, itemsJson, totalItems]
+      'INSERT INTO orders (name, date, time, items, total_items, placed_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [clean, date, time, itemsJson, totalItems, placedBy]
     );
     const wallet = clean.toLowerCase() === ADMIN_NAME ? null : (await computeWallets([clean]))[clean];
     res.json({ success: true, id: rows[0].id, balance: wallet ? wallet.balance : null });

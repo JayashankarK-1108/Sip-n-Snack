@@ -627,6 +627,45 @@
     .btn-undo-topup { background: none; border: none; color: var(--muted); font-size: 0.75rem; text-decoration: underline; cursor: pointer; padding: 0; margin-left: 0.3rem; }
     .payment-user-total.negative { color: #c0392b; }
 
+    /* ── Order for Team (admin) ── */
+    .team-user-card {
+      background: var(--card-bg); border-radius: 14px; padding: 1rem 1.25rem;
+      box-shadow: 0 2px 12px var(--shadow); border-left: 4px solid rgba(107,61,46,0.15);
+      transition: border-color 0.2s;
+    }
+    .team-user-card.has-items { border-left-color: var(--caramel); }
+    .team-user-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.6rem; }
+    .team-user-balance { font-size: 0.8rem; color: var(--sage); font-weight: 600; white-space: nowrap; }
+    .team-user-balance.negative { color: #c0392b; }
+    .team-line { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+    .team-select {
+      flex: 1; min-width: 0; padding: 0.5rem 0.6rem; border-radius: 8px;
+      border: 1.5px solid rgba(107,61,46,0.2); background: #fff;
+      font-family: 'DM Sans', sans-serif; font-size: 0.875rem; color: var(--espresso);
+    }
+    .team-select:focus { outline: none; border-color: var(--caramel); }
+    .team-qty { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; font-size: 0.9rem; }
+    .team-qty span { min-width: 1.1rem; text-align: center; }
+    .team-qty .qty-btn:disabled { opacity: 0.3; cursor: default; }
+    .team-line-amount { min-width: 3rem; text-align: right; font-weight: 700; color: var(--caramel); font-size: 0.95rem; }
+    .team-remove { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 0.85rem; padding: 0.2rem; }
+    .team-remove:hover { color: #c0392b; }
+    .team-user-foot { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; color: var(--muted); }
+    .team-user-foot strong { color: var(--coffee); }
+    .team-add-line { background: none; border: none; color: var(--caramel); font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 0; }
+    .team-add-line:disabled { opacity: 0.4; cursor: default; }
+    .team-order-bar {
+      position: sticky; bottom: 0; display: flex; gap: 0.75rem; align-items: center;
+      padding: 1rem 0; margin-top: 0.5rem; background: linear-gradient(transparent, var(--cream) 30%);
+    }
+    .team-order-bar .btn-cancel { flex: 0 0 auto; padding-left: 1.25rem; padding-right: 1.25rem; }
+    .team-order-bar .btn-cancel:disabled { opacity: 0.4; cursor: default; }
+    .team-place-btn { flex: 1; margin-top: 0; }
+    @media (max-width: 520px) {
+      .team-line { flex-wrap: wrap; }
+      .team-select { flex-basis: 100%; }
+    }
+
     /* ── Admin wallet view ── */
     .admin-payments-summary {
       display: flex; justify-content: space-between; align-items: center;
@@ -870,6 +909,7 @@
 <nav class="nav-tabs" id="navTabs" style="display:none;">
   <button class="tab-btn active" onclick="showTab('order')" id="tabOrder">🛒 Order</button>
   <button class="tab-btn" onclick="showTab('records')" id="tabRecords">👥 Team Order</button>
+  <button class="tab-btn" onclick="showTab('teamOrder')" id="tabTeamOrder" style="display:none;">🧾 Order for Team</button>
   <button class="tab-btn" onclick="showTab('myOrders')" id="tabMyOrders">👤 My Orders</button>
   <button class="tab-btn" onclick="showTab('wallet')" id="tabWallet">👛 My Wallet</button>
 </nav>
@@ -945,6 +985,15 @@
       </div>
     </div>
     <div id="recordsContent"><div class="loading">Loading...</div></div>
+  </div>
+
+  <!-- ORDER FOR TEAM (admin) -->
+  <div class="panel" id="panelTeamOrder">
+    <div class="order-header">
+      <h2>🧾 Order for Team</h2>
+      <p>Pick items for each associate. Orders are placed in their name and deducted from their wallet.</p>
+    </div>
+    <div id="teamOrderContent"><div class="loading">Loading...</div></div>
   </div>
 
   <!-- MY ORDERS -->
@@ -1115,6 +1164,7 @@ function setUser(name, animated, adminFlag) {
   document.getElementById('navTabs').style.display = 'flex';
   document.getElementById('greetingName').textContent = name;
   document.getElementById('tabRecords').style.display = '';
+  document.getElementById('tabTeamOrder').style.display = isAdmin ? '' : 'none';
   document.getElementById('tabWallet').textContent = isAdmin ? '👛 Wallets' : '👛 My Wallet';
   document.getElementById('walletTitle').textContent = isAdmin ? '👛 Associate Wallets' : '👛 My Wallet';
   document.getElementById('walletSubtitle').textContent = isAdmin
@@ -1149,7 +1199,7 @@ function logout() {
 // ── Navigation ──────────────────────────────────────────
 function showTab(tab) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  const panels = ['panelOrder', 'panelRecords', 'panelMyOrders', 'panelWallet'];
+  const panels = ['panelOrder', 'panelRecords', 'panelTeamOrder', 'panelMyOrders', 'panelWallet'];
   panels.forEach(p => {
     const el = document.getElementById(p);
     if (el) el.classList.remove('active');
@@ -1164,6 +1214,11 @@ function showTab(tab) {
     document.getElementById('tabRecords').classList.add('active');
     showPanel('panelRecords');
     loadRecords();
+  } else if (tab === 'teamOrder') {
+    if (!isAdmin) return;
+    document.getElementById('tabTeamOrder').classList.add('active');
+    showPanel('panelTeamOrder');
+    loadTeamOrder();
   } else if (tab === 'myOrders') {
     document.getElementById('tabMyOrders').classList.add('active');
     showPanel('panelMyOrders');
@@ -1424,6 +1479,156 @@ async function loadRecords() {
   }
 }
 
+// ── Order for Team (admin) ──────────────────────────────
+let teamUsers = [];   // [{ userName, balance }]
+let teamLines = {};   // userIndex -> [{ id, qty }]
+let teamPlacing = false;
+
+async function loadTeamOrder() {
+  const content = document.getElementById('teamOrderContent');
+  content.innerHTML = '<div class="loading">Loading...</div>';
+  try {
+    const res = await fetch(`${API}/api/wallets`, { headers: { 'x-user-name': currentUser } });
+    if (!res.ok) throw new Error();
+    const { users } = await res.json();
+    teamUsers = users.map(u => ({ userName: u.userName, balance: u.balance }));
+    teamLines = {};
+    renderTeamOrder();
+  } catch(e) {
+    content.innerHTML = '<div class="no-orders"><div class="icon">⚠️</div><p>Could not load associates.</p></div>';
+  }
+}
+
+function teamMenuOptions(selectedId) {
+  const categories = [...new Set(MENU.map(m => m.category))];
+  return `<option value="">— Select item —</option>` + categories.map(cat => `
+    <optgroup label="${cat}">
+      ${MENU.filter(m => m.category === cat).map(m =>
+        `<option value="${m.id}" ${m.id === selectedId ? 'selected' : ''}>${m.emoji} ${m.name.replace('\n', ' ')} — ${m.price}</option>`
+      ).join('')}
+    </optgroup>`).join('');
+}
+
+function teamUserTotal(idx) {
+  return (teamLines[idx] || []).reduce((s, l) => l.id ? s + itemPrice(l.id) * l.qty : s, 0);
+}
+
+function renderTeamOrder() {
+  const content = document.getElementById('teamOrderContent');
+  if (!teamUsers.length) {
+    content.innerHTML = '<div class="no-orders"><div class="icon">🍃</div><p>No associates yet.</p></div>';
+    return;
+  }
+
+  const cards = teamUsers.map((u, idx) => {
+    const lines = teamLines[idx] = teamLines[idx] || [{ id: '', qty: 1 }];
+    const total = teamUserTotal(idx);
+    const linesHTML = lines.map((l, li) => `
+      <div class="team-line">
+        <select class="team-select" onchange="setTeamItem(${idx}, ${li}, this.value)">${teamMenuOptions(l.id)}</select>
+        <div class="team-qty">
+          <button class="qty-btn" onclick="changeTeamQty(${idx}, ${li}, -1)" ${l.id ? '' : 'disabled'}>−</button>
+          <span>${l.qty}</span>
+          <button class="qty-btn" onclick="changeTeamQty(${idx}, ${li}, 1)" ${l.id ? '' : 'disabled'}>+</button>
+        </div>
+        <div class="team-line-amount">${l.id ? `₹${itemPrice(l.id) * l.qty}` : ''}</div>
+        ${lines.length > 1 ? `<button class="team-remove" onclick="removeTeamLine(${idx}, ${li})" title="Remove">✕</button>` : ''}
+      </div>`).join('');
+
+    return `
+      <div class="team-user-card ${total > 0 ? 'has-items' : ''}">
+        <div class="team-user-head">
+          <div class="payment-user-name">👤 ${u.userName}</div>
+          <div class="team-user-balance ${u.balance < 0 ? 'negative' : ''}">Wallet ${fmtMoney(u.balance)}</div>
+        </div>
+        ${linesHTML}
+        <div class="team-user-foot">
+          <button class="team-add-line" onclick="addTeamLine(${idx})" ${lines.some(l => !l.id) ? 'disabled' : ''}>+ Add another item</button>
+          ${total > 0 ? `<span>Amount: <strong>₹${total}</strong></span>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  const orderCount = teamUsers.filter((_, idx) => teamUserTotal(idx) > 0).length;
+  const grandTotal = teamUsers.reduce((s, _, idx) => s + teamUserTotal(idx), 0);
+
+  content.innerHTML = `
+    <div class="payment-users-list">${cards}</div>
+    <div class="team-order-bar">
+      <button class="btn-cancel" onclick="clearTeamOrder()" ${orderCount ? '' : 'disabled'}>Clear</button>
+      <button class="btn-submit team-place-btn" onclick="placeTeamOrders()" ${orderCount && !teamPlacing ? '' : 'disabled'}>
+        ${teamPlacing ? 'Placing...' : orderCount
+          ? `Place ${orderCount} order${orderCount !== 1 ? 's' : ''} · ₹${grandTotal}`
+          : 'Select items to order'}
+      </button>
+    </div>`;
+}
+
+function setTeamItem(idx, li, id) {
+  teamLines[idx][li] = { id, qty: 1 };
+  renderTeamOrder();
+}
+
+function changeTeamQty(idx, li, delta) {
+  const line = teamLines[idx][li];
+  if (!line.id) return;
+  line.qty = Math.max(1, line.qty + delta);
+  renderTeamOrder();
+}
+
+function addTeamLine(idx) {
+  teamLines[idx].push({ id: '', qty: 1 });
+  renderTeamOrder();
+}
+
+function removeTeamLine(idx, li) {
+  teamLines[idx].splice(li, 1);
+  renderTeamOrder();
+}
+
+function clearTeamOrder() {
+  teamLines = {};
+  renderTeamOrder();
+}
+
+async function placeTeamOrders() {
+  if (teamPlacing) return;
+  const pending = teamUsers.map((u, idx) => ({ u, idx })).filter(({ idx }) => teamUserTotal(idx) > 0);
+  if (!pending.length) return;
+  teamPlacing = true;
+  renderTeamOrder();
+
+  const failed = [];
+  for (const { u, idx } of pending) {
+    // Merge duplicate picks of the same item into one line
+    const merged = {};
+    teamLines[idx].filter(l => l.id).forEach(l => { merged[l.id] = (merged[l.id] || 0) + l.qty; });
+    const items = Object.entries(merged).map(([id, qty]) => {
+      const item = MENU.find(m => m.id === id);
+      return { id, name: item.name.replace('\n', ' '), emoji: item.emoji, qty };
+    });
+    try {
+      const res = await fetch(`${API}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-user-name': currentUser },
+        body: JSON.stringify({ name: u.userName, items })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error();
+      if (typeof data.balance === 'number') u.balance = data.balance;
+      delete teamLines[idx];
+    } catch(e) {
+      failed.push(u.userName);
+    }
+  }
+
+  teamPlacing = false;
+  renderTeamOrder();
+  const placed = pending.length - failed.length;
+  if (failed.length) showToast(`Placed ${placed}, failed for ${failed.join(', ')}. Try again.`, 'error');
+  else showToast(`${placed} order${placed !== 1 ? 's' : ''} placed and deducted from wallets 🎉`, 'success');
+}
+
 // ── My Orders ──────────────────────────────────────────
 async function loadMyOrders() {
   if (!currentUser) return;
@@ -1482,7 +1687,7 @@ async function loadMyOrders() {
         <div class="order-card">
           <div class="order-card-top">
             <div class="order-name">📅 ${o.date} <span style="font-size:0.75rem;opacity:0.6;margin-left:0.4rem;">${session}</span></div>
-            <div class="order-time">${o.time}</div>
+            <div class="order-time">${o.time}${o.placed_by ? ` · by ${o.placed_by}` : ''}</div>
           </div>
           <div class="order-items-grid">
             ${o.items.map(i => `<span class="order-item-tag">${i.emoji} ${i.name} ×${i.qty} <span style="opacity:0.6;font-size:0.78rem;">₹${linePrice(i)}</span></span>`).join('')}
