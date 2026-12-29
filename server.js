@@ -7,7 +7,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_NAME = (process.env.ADMIN_NAME || 'Admin').toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
-const ADMIN_UPI = process.env.ADMIN_UPI || 'visit4shankar-1@okhdfcbank';
+const ADMIN_UPI = process.env.ADMIN_UPI || '';
+// Associates pay their top-up to this number using GPay's "Pay phone number"
+const ADMIN_PAY_PHONE = process.env.ADMIN_PAY_PHONE || '9884581623';
 
 function isAdminRequest(req) {
   return (req.headers['x-user-name'] || '').toLowerCase() === ADMIN_NAME;
@@ -371,7 +373,7 @@ app.get('/api/wallet/:name', async (req, res) => {
     );
     res.json({
       userName: name, credited: w.credited, spent: w.spent, balance: w.balance, ledger: w.ledger.slice(0, 60),
-      upiId: ADMIN_UPI, topupAmount: DEFAULT_TOPUP,
+      payPhone: ADMIN_PAY_PHONE, topupAmount: DEFAULT_TOPUP,
       topupRequests: requests.map(r => ({ ...r, amount: Number(r.amount) }))
     });
   } catch (e) {

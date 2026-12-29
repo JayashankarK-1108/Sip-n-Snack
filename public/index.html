@@ -651,9 +651,8 @@
       display: inline-block; background: #fff; color: #1a1a1a; text-decoration: none; font-weight: 700;
       font-size: 0.9rem; padding: 0.6rem 1.4rem; border-radius: 22px; margin: 0.2rem 0 0.6rem;
     }
-    .topup-qr svg { display: block; background: #fff; border-radius: 8px; margin-bottom: 0.5rem; max-width: 180px; height: auto; }
-    .topup-upi { font-size: 0.8rem; opacity: 0.85; word-break: break-all; }
-    .btn-copy-upi {
+    .topup-phone { font-size: 1.25rem; letter-spacing: 0.04em; margin: 0.15rem 0 0.4rem; }
+    .btn-copy-phone {
       margin-left: 0.4rem; background: none; border: 1px solid rgba(255,255,255,0.3); color: var(--cream);
       border-radius: 6px; font-size: 0.72rem; padding: 0.1rem 0.5rem; cursor: pointer;
     }
@@ -1798,9 +1797,9 @@ async function loadUserWallet() {
   try {
     const res = await fetch(`${API}/api/wallet/${encodeURIComponent(currentUser)}`);
     if (!res.ok) throw new Error();
-    const { spent, balance, ledger, upiId, topupAmount, topupRequests = [] } = await res.json();
+    const { spent, balance, ledger, payPhone, topupAmount, topupRequests = [] } = await res.json();
     setWalletBar(balance);
-    walletUpi = upiId;
+    walletPayPhone = payPhone;
     walletTopupAmount = topupAmount;
 
     const entries = ledger.map(e => {
@@ -1851,24 +1850,16 @@ async function loadUserWallet() {
 }
 
 // ── GPay Top-up (user) ──────────────────────────────
-let walletUpi = '';
+let walletPayPhone = '';
 let walletTopupAmount = 400;
 const GPAY_ANDROID_PACKAGE = 'com.google.android.apps.nbu.paisa.user';
 
-function upiQuery() {
-  const p = {
-    pa: walletUpi, pn: 'Sip n Snack', am: walletTopupAmount.toFixed(2), cu: 'INR',
-    tn: `Sip n Snack top-up ${currentUser}`
-  };
-  return Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-}
-
-function gpayLink() {
-  const q = upiQuery();
+// UPI payment links need a UPI ID, so for a phone number we just open GPay and the user picks "Pay phone number"
+function gpayAppLink() {
   const ua = navigator.userAgent || '';
-  if (/Android/i.test(ua)) return `intent://pay?${q}#Intent;scheme=upi;package=${GPAY_ANDROID_PACKAGE};end`;
-  if (/iPhone|iPad|iPod/i.test(ua)) return `gpay://upi/pay?${q}`;
-  return `upi://pay?${q}`;
+  if (/Android/i.test(ua)) return `intent://#Intent;package=${GPAY_ANDROID_PACKAGE};end`;
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'gpay://';
+  return '';
 }
 
 function isMobileDevice() {
@@ -1898,7 +1889,7 @@ function topupStatusHTML(requests) {
   if (pending) {
     html += `<div class="topup-status pending">⏳ Top-up of ${fmtMoney(pending.amount)} is waiting for Admin approval
       <span>UPI ref ••••${pending.utr.slice(-4)} · submitted ${new Date(pending.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`;
-  } else if (walletUpi) {
+  } else if (walletPayPhone) {
     html += `
       <button class="btn-topup" id="btnTopup" onclick="openTopup()">➕ Top up ${fmtMoney(walletTopupAmount)}</button>
       <div class="topup-panel" id="topupPanel" style="display:none;"></div>`;
@@ -1909,18 +1900,16 @@ function topupStatusHTML(requests) {
 function openTopup() {
   const panel = document.getElementById('topupPanel');
   document.getElementById('btnTopup').style.display = 'none';
-  const mobile = isMobileDevice();
+  const appLink = isMobileDevice() ? gpayAppLink() : '';
   panel.style.display = '';
   panel.innerHTML = `
     <div class="topup-step"><span class="topup-step-no">1</span>
       <div>
-        <div class="topup-step-title">Pay ${fmtMoney(walletTopupAmount)} with GPay</div>
-        ${mobile
-          ? `<a class="btn-gpay" href="${gpayLink()}">Open GPay</a>`
-          : `<div class="topup-step-hint">Scan with GPay on your phone</div>`}
-        <div class="topup-qr" id="topupQr"></div>
-        <div class="topup-upi">UPI ID: <strong>${walletUpi}</strong>
-          <button class="btn-copy-upi" onclick="copyUpi()">Copy</button></div>
+        <div class="topup-step-title">Pay ${fmtMoney(walletTopupAmount)} with GPay to this number</div>
+        <div class="topup-phone"><strong>${walletPayPhone}</strong>
+          <button class="btn-copy-phone" onclick="copyPayPhone()">Copy</button></div>
+        <div class="topup-step-hint">In GPay tap <strong>Pay phone number</strong> → enter the number → pay ${fmtMoney(walletTopupAmount)}</div>
+        ${appLink ? `<a class="btn-gpay" href="${appLink}">Open GPay</a>` : ''}
       </div>
     </div>
     <div class="topup-step"><span class="topup-step-no">2</span>
@@ -1934,29 +1923,11 @@ function openTopup() {
         <button class="btn-topup-cancel" onclick="loadUserWallet()">Cancel</button>
       </div>
     </div>`;
-  renderTopupQr(mobile);
 }
 
-// QR lets laptop users pay by scanning with their phone; loaded on demand so a blocked CDN never breaks the page
-function renderTopupQr(mobile) {
-  const draw = () => {
-    const el = document.getElementById('topupQr');
-    if (!el || typeof qrcode !== 'function') return;
-    const qr = qrcode(0, 'M');
-    qr.addData(`upi://pay?${upiQuery()}`);
-    qr.make();
-    el.innerHTML = (mobile ? '<div class="topup-step-hint">or scan from another phone</div>' : '') + qr.createSvgTag({ cellSize: 4, margin: 2 });
-  };
-  if (typeof qrcode === 'function') return draw();
-  const s = document.createElement('script');
-  s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
-  s.onload = draw;
-  document.head.appendChild(s);
-}
-
-async function copyUpi() {
-  try { await navigator.clipboard.writeText(walletUpi); showToast('UPI ID copied', 'success'); }
-  catch(e) { showToast(walletUpi); }
+async function copyPayPhone() {
+  try { await navigator.clipboard.writeText(walletPayPhone); showToast('Number copied', 'success'); }
+  catch(e) { showToast(walletPayPhone); }
 }
 
 async function submitTopupRequest() {
