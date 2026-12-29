@@ -64,6 +64,8 @@ async function initDB() {
       topup_id INTEGER
     );
     CREATE UNIQUE INDEX IF NOT EXISTS topup_requests_utr_active ON topup_requests (utr) WHERE status <> 'rejected';
+    -- Associates now just tick "I've paid"; the UPI transaction ID is no longer collected
+    ALTER TABLE topup_requests ALTER COLUMN utr DROP NOT NULL;
   `);
   console.log('☕ Database ready');
 }
@@ -441,20 +443,21 @@ app.delete('/api/wallet/topup/:id', async (req, res) => {
 
 // ── GPay top-up requests ─────────────────────────────────
 
-// POST /api/topup-requests — associate reports a GPay payment (always DEFAULT_TOPUP) with its UPI transaction ID
+// POST /api/topup-requests — associate confirms they've paid DEFAULT_TOPUP via GPay; one pending request at a time
 app.post('/api/topup-requests', async (req, res) => {
   const userName = (req.body.userName || '').trim();
-  const utr = String(req.body.utr || '').replace(/\s+/g, '');
   if (!userName || userName.toLowerCase() === ADMIN_NAME) return res.status(400).json({ error: 'Invalid user' });
-  if (!/^\d{12}$/.test(utr)) return res.status(400).json({ error: 'Enter the 12-digit UPI transaction ID from GPay' });
+  if (req.body.paid !== true) return res.status(400).json({ error: 'Tick "I have paid" before submitting' });
   try {
     const { rows } = await pool.query(
-      'INSERT INTO topup_requests (user_name, amount, utr) VALUES ($1, $2, $3) RETURNING id',
-      [userName, DEFAULT_TOPUP, utr]
+      `INSERT INTO topup_requests (user_name, amount)
+       SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM topup_requests WHERE user_name = $1 AND status = 'pending')
+       RETURNING id`,
+      [userName, DEFAULT_TOPUP]
     );
+    if (rows.length === 0) return res.status(409).json({ error: 'You already have a top-up waiting for Admin approval' });
     res.json({ success: true, id: rows[0].id });
   } catch (e) {
-    if (e.code === '23505') return res.status(409).json({ error: 'This transaction ID has already been submitted' });
     res.status(500).json({ error: 'DB error' });
   }
 });

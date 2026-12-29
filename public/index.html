@@ -656,14 +656,12 @@
       margin-left: 0.4rem; background: none; border: 1px solid rgba(255,255,255,0.3); color: var(--cream);
       border-radius: 6px; font-size: 0.72rem; padding: 0.1rem 0.5rem; cursor: pointer;
     }
-    .topup-utr-row { display: flex; gap: 0.5rem; }
-    .topup-utr-row input {
-      flex: 1; min-width: 0; padding: 0.55rem 0.7rem; border-radius: 8px; border: none;
-      font-family: 'DM Sans', sans-serif; font-size: 0.9rem; letter-spacing: 0.05em;
-    }
+    .topup-paid-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+    .topup-paid-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; cursor: pointer; }
+    .topup-paid-check input { width: 1.15rem; height: 1.15rem; accent-color: var(--gold); cursor: pointer; }
     .btn-topup-submit {
       background: var(--gold); color: var(--espresso); border: none; border-radius: 8px;
-      padding: 0 1rem; font-weight: 700; font-family: 'DM Sans', sans-serif; cursor: pointer;
+      padding: 0.55rem 1rem; font-weight: 700; font-family: 'DM Sans', sans-serif; cursor: pointer;
     }
     .btn-topup-submit:disabled { opacity: 0.6; cursor: default; }
     .btn-topup-cancel { background: none; border: none; color: var(--cream); opacity: 0.6; font-size: 0.78rem; margin-top: 0.6rem; cursor: pointer; padding: 0; text-decoration: underline; }
@@ -1885,10 +1883,10 @@ function topupStatusHTML(requests) {
 
   let html = '';
   if (approved) html += `<div class="topup-status success">✅ Top-up of ${fmtMoney(approved.amount)} successful. Added to your wallet.</div>`;
-  if (rejected) html += `<div class="topup-status rejected">❌ Top-up with UPI ref ••••${rejected.utr.slice(-4)} was not approved. Please contact Admin.</div>`;
+  if (rejected) html += `<div class="topup-status rejected">❌ Top-up of ${fmtMoney(rejected.amount)} was not approved. Please contact Admin.</div>`;
   if (pending) {
     html += `<div class="topup-status pending">⏳ Top-up of ${fmtMoney(pending.amount)} is waiting for Admin approval
-      <span>UPI ref ••••${pending.utr.slice(-4)} · submitted ${new Date(pending.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`;
+      <span>Submitted ${new Date(pending.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`;
   } else if (walletPayPhone) {
     html += `
       <button class="btn-topup" id="btnTopup" onclick="openTopup()">➕ Top up ${fmtMoney(walletTopupAmount)}</button>
@@ -1914,11 +1912,14 @@ function openTopup() {
     </div>
     <div class="topup-step"><span class="topup-step-no">2</span>
       <div style="flex:1;min-width:0;">
-        <div class="topup-step-title">Enter the UPI transaction ID</div>
-        <div class="topup-step-hint">In GPay open the payment → copy the 12-digit "UPI transaction ID"</div>
-        <div class="topup-utr-row">
-          <input type="text" id="topupUtr" inputmode="numeric" maxlength="14" placeholder="e.g. 412345678901" />
-          <button class="btn-topup-submit" id="btnTopupSubmit" onclick="submitTopupRequest()">Submit</button>
+        <div class="topup-step-title">Confirm your payment</div>
+        <div class="topup-step-hint">Once GPay shows the payment as successful, tick the box and submit</div>
+        <div class="topup-paid-row">
+          <label class="topup-paid-check">
+            <input type="checkbox" id="topupPaid" onchange="document.getElementById('btnTopupSubmit').disabled = !this.checked" />
+            I have paid ${fmtMoney(walletTopupAmount)}
+          </label>
+          <button class="btn-topup-submit" id="btnTopupSubmit" onclick="submitTopupRequest()" disabled>Submit</button>
         </div>
         <button class="btn-topup-cancel" onclick="loadUserWallet()">Cancel</button>
       </div>
@@ -1931,15 +1932,14 @@ async function copyPayPhone() {
 }
 
 async function submitTopupRequest() {
-  const utr = document.getElementById('topupUtr').value.replace(/\s+/g, '');
-  if (!/^\d{12}$/.test(utr)) return showToast('Enter the 12-digit UPI transaction ID.', 'error');
+  if (!document.getElementById('topupPaid').checked) return showToast('Tick "I have paid" first.', 'error');
   const btn = document.getElementById('btnTopupSubmit');
   btn.disabled = true; btn.textContent = 'Submitting...';
   try {
     const res = await fetch(`${API}/api/topup-requests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userName: currentUser, utr })
+      body: JSON.stringify({ userName: currentUser, paid: true })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not submit');
@@ -1973,7 +1973,7 @@ function pendingTopupsHTML(pending) {
         <div class="payment-user-row pending-topup">
           <div class="payment-user-info">
             <div class="payment-user-name">👤 ${p.userName}</div>
-            <div class="payment-user-breakdown">UPI ref <strong>${p.utr}</strong></div>
+            ${p.utr ? `<div class="payment-user-breakdown">UPI ref <strong>${p.utr}</strong></div>` : ''}
             <div class="payment-user-breakdown">${new Date(p.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
           </div>
           <div class="payment-user-right">
