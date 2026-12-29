@@ -627,6 +627,56 @@
     .btn-undo-topup { background: none; border: none; color: var(--muted); font-size: 0.75rem; text-decoration: underline; cursor: pointer; padding: 0; margin-left: 0.3rem; }
     .payment-user-total.negative { color: #c0392b; }
 
+    /* ── GPay top-up (user, inside dark wallet card) ── */
+    .btn-topup {
+      width: 100%; margin-top: 1rem; padding: 0.7rem 1rem; border: none; border-radius: 10px;
+      background: var(--gold); color: var(--espresso); font-family: 'DM Sans', sans-serif;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer; transition: opacity 0.2s;
+    }
+    .btn-topup:hover { opacity: 0.9; }
+    .topup-status { margin-top: 1rem; padding: 0.7rem 0.9rem; border-radius: 10px; font-size: 0.85rem; line-height: 1.5; }
+    .topup-status span { display: block; font-size: 0.75rem; opacity: 0.75; }
+    .topup-status.pending { background: rgba(232,184,109,0.15); color: var(--gold); }
+    .topup-status.success { background: rgba(122,158,126,0.2); color: #a8d5ad; }
+    .topup-status.rejected { background: rgba(229,115,104,0.15); color: #f0a49c; }
+    .topup-panel { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.12); }
+    .topup-step { display: flex; gap: 0.75rem; margin-bottom: 1.1rem; }
+    .topup-step-no {
+      flex: 0 0 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--gold); color: var(--espresso);
+      font-weight: 700; font-size: 0.85rem; display: flex; align-items: center; justify-content: center;
+    }
+    .topup-step-title { font-weight: 700; font-size: 0.92rem; margin-bottom: 0.3rem; }
+    .topup-step-hint { font-size: 0.78rem; opacity: 0.65; margin-bottom: 0.5rem; }
+    .btn-gpay {
+      display: inline-block; background: #fff; color: #1a1a1a; text-decoration: none; font-weight: 700;
+      font-size: 0.9rem; padding: 0.6rem 1.4rem; border-radius: 22px; margin: 0.2rem 0 0.6rem;
+    }
+    .topup-qr svg { display: block; background: #fff; border-radius: 8px; margin-bottom: 0.5rem; max-width: 180px; height: auto; }
+    .topup-upi { font-size: 0.8rem; opacity: 0.85; word-break: break-all; }
+    .btn-copy-upi {
+      margin-left: 0.4rem; background: none; border: 1px solid rgba(255,255,255,0.3); color: var(--cream);
+      border-radius: 6px; font-size: 0.72rem; padding: 0.1rem 0.5rem; cursor: pointer;
+    }
+    .topup-utr-row { display: flex; gap: 0.5rem; }
+    .topup-utr-row input {
+      flex: 1; min-width: 0; padding: 0.55rem 0.7rem; border-radius: 8px; border: none;
+      font-family: 'DM Sans', sans-serif; font-size: 0.9rem; letter-spacing: 0.05em;
+    }
+    .btn-topup-submit {
+      background: var(--gold); color: var(--espresso); border: none; border-radius: 8px;
+      padding: 0 1rem; font-weight: 700; font-family: 'DM Sans', sans-serif; cursor: pointer;
+    }
+    .btn-topup-submit:disabled { opacity: 0.6; cursor: default; }
+    .btn-topup-cancel { background: none; border: none; color: var(--cream); opacity: 0.6; font-size: 0.78rem; margin-top: 0.6rem; cursor: pointer; padding: 0; text-decoration: underline; }
+
+    /* ── Pending top-ups (admin) ── */
+    .payment-user-row.pending-topup { border-left-color: var(--gold); }
+    .btn-reject-topup {
+      background: none; border: 1.5px solid rgba(192,57,43,0.4); color: #c0392b; border-radius: 8px;
+      padding: 0.4rem 0.8rem; font-family: 'DM Sans', sans-serif; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-reject-topup:disabled { opacity: 0.4; cursor: default; }
+
     /* ── Order for Team (admin) ── */
     .team-user-card {
       background: var(--card-bg); border-radius: 14px; padding: 1rem 1.25rem;
@@ -1009,7 +1059,7 @@
   <div class="panel" id="panelWallet">
     <div class="order-header">
       <h2 id="walletTitle">👛 My Wallet</h2>
-      <p id="walletSubtitle">Pay ₹400 to Admin to top up. Every order is deducted from your balance.</p>
+      <p id="walletSubtitle">Tap Top up to pay ₹400 via GPay. Every order is deducted from your balance.</p>
     </div>
     <div id="walletContent"><div class="loading">Loading...</div></div>
   </div>
@@ -1166,10 +1216,11 @@ function setUser(name, animated, adminFlag) {
   document.getElementById('tabRecords').style.display = '';
   document.getElementById('tabTeamOrder').style.display = isAdmin ? '' : 'none';
   document.getElementById('tabWallet').textContent = isAdmin ? '👛 Wallets' : '👛 My Wallet';
+  refreshPendingBadge();
   document.getElementById('walletTitle').textContent = isAdmin ? '👛 Associate Wallets' : '👛 My Wallet';
   document.getElementById('walletSubtitle').textContent = isAdmin
     ? 'Top up an associate when they hand over cash. Orders are deducted automatically.'
-    : 'Pay ₹400 to Admin to top up. Every order is deducted from your balance.';
+    : 'Tap Top up to pay ₹400 via GPay. Every order is deducted from your balance.';
 
   showPanel('panelOrder');
   document.getElementById('panelLogin').style.display = 'none';
@@ -1747,8 +1798,10 @@ async function loadUserWallet() {
   try {
     const res = await fetch(`${API}/api/wallet/${encodeURIComponent(currentUser)}`);
     if (!res.ok) throw new Error();
-    const { spent, balance, ledger } = await res.json();
+    const { spent, balance, ledger, upiId, topupAmount, topupRequests = [] } = await res.json();
     setWalletBar(balance);
+    walletUpi = upiId;
+    walletTopupAmount = topupAmount;
 
     const entries = ledger.map(e => {
       if (e.type === 'topup') {
@@ -1787,6 +1840,7 @@ async function loadUserWallet() {
         <h3>👛 Remaining Balance</h3>
         <div class="wallet-balance-big ${balance < 0 ? 'negative' : ''}">${fmtMoney(balance)}</div>
         <div class="week-summary-row"><span>☕ Total spent till date</span><span>${fmtMoney(spent)}</span></div>
+        ${topupStatusHTML(topupRequests)}
       </div>
       <div class="wallet-section-label">History</div>
       ${entries || `<div class="no-orders"><div class="icon">👛</div><p>No top-ups or orders yet.</p></div>`}`;
@@ -1796,15 +1850,204 @@ async function loadUserWallet() {
   }
 }
 
+// ── GPay Top-up (user) ──────────────────────────────
+let walletUpi = '';
+let walletTopupAmount = 400;
+const GPAY_ANDROID_PACKAGE = 'com.google.android.apps.nbu.paisa.user';
+
+function upiQuery() {
+  const p = {
+    pa: walletUpi, pn: 'Sip n Snack', am: walletTopupAmount.toFixed(2), cu: 'INR',
+    tn: `Sip n Snack top-up ${currentUser}`
+  };
+  return Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+}
+
+function gpayLink() {
+  const q = upiQuery();
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return `intent://pay?${q}#Intent;scheme=upi;package=${GPAY_ANDROID_PACKAGE};end`;
+  if (/iPhone|iPad|iPod/i.test(ua)) return `gpay://upi/pay?${q}`;
+  return `upi://pay?${q}`;
+}
+
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
+// Approved/rejected requests are announced once; ids already shown are remembered per browser
+function seenTopups() {
+  try { return JSON.parse(localStorage.getItem('sipsnack_seen_topups') || '[]'); } catch(e) { return []; }
+}
+function markTopupsSeen(ids) {
+  try { localStorage.setItem('sipsnack_seen_topups', JSON.stringify([...new Set([...seenTopups(), ...ids])].slice(-50))); } catch(e) {}
+}
+
+function topupStatusHTML(requests) {
+  const pending = requests.find(r => r.status === 'pending');
+  const seen = seenTopups();
+  const fresh = requests.filter(r => r.status !== 'pending' && !seen.includes(r.id));
+  const approved = fresh.find(r => r.status === 'approved');
+  const rejected = fresh.find(r => r.status === 'rejected');
+  markTopupsSeen(fresh.map(r => r.id));
+  if (approved) setTimeout(() => showToast(`✅ Top-up of ${fmtMoney(approved.amount)} successful!`, 'success'), 300);
+
+  let html = '';
+  if (approved) html += `<div class="topup-status success">✅ Top-up of ${fmtMoney(approved.amount)} successful. Added to your wallet.</div>`;
+  if (rejected) html += `<div class="topup-status rejected">❌ Top-up with UPI ref ••••${rejected.utr.slice(-4)} was not approved. Please contact Admin.</div>`;
+  if (pending) {
+    html += `<div class="topup-status pending">⏳ Top-up of ${fmtMoney(pending.amount)} is waiting for Admin approval
+      <span>UPI ref ••••${pending.utr.slice(-4)} · submitted ${new Date(pending.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`;
+  } else if (walletUpi) {
+    html += `
+      <button class="btn-topup" id="btnTopup" onclick="openTopup()">➕ Top up ${fmtMoney(walletTopupAmount)}</button>
+      <div class="topup-panel" id="topupPanel" style="display:none;"></div>`;
+  }
+  return html;
+}
+
+function openTopup() {
+  const panel = document.getElementById('topupPanel');
+  document.getElementById('btnTopup').style.display = 'none';
+  const mobile = isMobileDevice();
+  panel.style.display = '';
+  panel.innerHTML = `
+    <div class="topup-step"><span class="topup-step-no">1</span>
+      <div>
+        <div class="topup-step-title">Pay ${fmtMoney(walletTopupAmount)} with GPay</div>
+        ${mobile
+          ? `<a class="btn-gpay" href="${gpayLink()}">Open GPay</a>`
+          : `<div class="topup-step-hint">Scan with GPay on your phone</div>`}
+        <div class="topup-qr" id="topupQr"></div>
+        <div class="topup-upi">UPI ID: <strong>${walletUpi}</strong>
+          <button class="btn-copy-upi" onclick="copyUpi()">Copy</button></div>
+      </div>
+    </div>
+    <div class="topup-step"><span class="topup-step-no">2</span>
+      <div style="flex:1;min-width:0;">
+        <div class="topup-step-title">Enter the UPI transaction ID</div>
+        <div class="topup-step-hint">In GPay open the payment → copy the 12-digit "UPI transaction ID"</div>
+        <div class="topup-utr-row">
+          <input type="text" id="topupUtr" inputmode="numeric" maxlength="14" placeholder="e.g. 412345678901" />
+          <button class="btn-topup-submit" id="btnTopupSubmit" onclick="submitTopupRequest()">Submit</button>
+        </div>
+        <button class="btn-topup-cancel" onclick="loadUserWallet()">Cancel</button>
+      </div>
+    </div>`;
+  renderTopupQr(mobile);
+}
+
+// QR lets laptop users pay by scanning with their phone; loaded on demand so a blocked CDN never breaks the page
+function renderTopupQr(mobile) {
+  const draw = () => {
+    const el = document.getElementById('topupQr');
+    if (!el || typeof qrcode !== 'function') return;
+    const qr = qrcode(0, 'M');
+    qr.addData(`upi://pay?${upiQuery()}`);
+    qr.make();
+    el.innerHTML = (mobile ? '<div class="topup-step-hint">or scan from another phone</div>' : '') + qr.createSvgTag({ cellSize: 4, margin: 2 });
+  };
+  if (typeof qrcode === 'function') return draw();
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';
+  s.onload = draw;
+  document.head.appendChild(s);
+}
+
+async function copyUpi() {
+  try { await navigator.clipboard.writeText(walletUpi); showToast('UPI ID copied', 'success'); }
+  catch(e) { showToast(walletUpi); }
+}
+
+async function submitTopupRequest() {
+  const utr = document.getElementById('topupUtr').value.replace(/\s+/g, '');
+  if (!/^\d{12}$/.test(utr)) return showToast('Enter the 12-digit UPI transaction ID.', 'error');
+  const btn = document.getElementById('btnTopupSubmit');
+  btn.disabled = true; btn.textContent = 'Submitting...';
+  try {
+    const res = await fetch(`${API}/api/topup-requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userName: currentUser, utr })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not submit');
+    showToast('Submitted! Your wallet will be topped up once Admin approves.', 'success');
+    loadUserWallet();
+  } catch(e) {
+    showToast(e.message || 'Could not submit.', 'error');
+    btn.disabled = false; btn.textContent = 'Submit';
+  }
+}
+
 // ── Admin Wallets View ──────────────────────────────
+async function refreshPendingBadge(count) {
+  if (!isAdmin) return;
+  if (count === undefined) {
+    try {
+      const res = await fetch(`${API}/api/topup-requests`, { headers: { 'x-user-name': currentUser } });
+      if (!res.ok) return;
+      count = (await res.json()).length;
+    } catch(e) { return; }
+  }
+  document.getElementById('tabWallet').textContent = count ? `👛 Wallets (${count})` : '👛 Wallets';
+}
+
+function pendingTopupsHTML(pending) {
+  if (!pending.length) return '';
+  return `
+    <div class="wallet-section-label" style="margin-top:0;">⏳ Pending GPay top-ups (${pending.length})</div>
+    <div class="payment-users-list" style="margin-bottom:1.5rem;">
+      ${pending.map(p => `
+        <div class="payment-user-row pending-topup">
+          <div class="payment-user-info">
+            <div class="payment-user-name">👤 ${p.userName}</div>
+            <div class="payment-user-breakdown">UPI ref <strong>${p.utr}</strong></div>
+            <div class="payment-user-breakdown">${new Date(p.createdAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+          </div>
+          <div class="payment-user-right">
+            <div class="payment-user-total">${fmtMoney(p.amount)}</div>
+            <div class="topup-controls">
+              <button class="btn-reject-topup" id="rej-${p.id}" onclick="decideTopup(${p.id}, 'reject')">Reject</button>
+              <button class="btn-mark-paid" id="appr-${p.id}" onclick="decideTopup(${p.id}, 'approve')">✓ Approve</button>
+            </div>
+          </div>
+        </div>`).join('')}
+    </div>`;
+}
+
+async function decideTopup(id, action) {
+  if (action === 'reject' && !confirm('Reject this top-up? The wallet will not be credited.')) return;
+  ['appr', 'rej'].forEach(p => { const b = document.getElementById(`${p}-${id}`); if (b) b.disabled = true; });
+  try {
+    const res = await fetch(`${API}/api/topup-requests/${id}/${action}`, {
+      method: 'POST',
+      headers: { 'x-user-name': currentUser }
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) throw new Error(data.error);
+    showToast(action === 'approve'
+      ? `Approved. ${data.userName}'s balance is now ${fmtMoney(data.balance)}`
+      : 'Top-up rejected', 'success');
+  } catch(e) {
+    showToast(e.message || 'Failed. Please try again.', 'error');
+  }
+  loadAdminWallets();
+}
+
 async function loadAdminWallets() {
   const content = document.getElementById('walletContent');
   content.innerHTML = '<div class="loading">Loading...</div>';
 
   try {
-    const res = await fetch(`${API}/api/wallets`, { headers: { 'x-user-name': currentUser } });
+    const [res, pendRes] = await Promise.all([
+      fetch(`${API}/api/wallets`, { headers: { 'x-user-name': currentUser } }),
+      fetch(`${API}/api/topup-requests`, { headers: { 'x-user-name': currentUser } })
+    ]);
     if (!res.ok) throw new Error();
     const { users, defaultTopup } = await res.json();
+    const pending = pendRes.ok ? await pendRes.json() : [];
+    refreshPendingBadge(pending.length);
 
     if (!users.length) {
       content.innerHTML = `<div class="no-orders"><div class="icon">🍃</div><p>No associates yet.</p></div>`;
@@ -1839,6 +2082,7 @@ async function loadAdminWallets() {
     }).join('');
 
     content.innerHTML = `
+      ${pendingTopupsHTML(pending)}
       <div class="admin-payments-summary">
         <span>${users.length} associates${overdrawn ? ` · <strong>${overdrawn} overdrawn</strong>` : ''}</span>
         <span>Total in wallets: <strong>${fmtMoney(totalBalance)}</strong></span>

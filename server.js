@@ -7,7 +7,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const ADMIN_NAME = (process.env.ADMIN_NAME || 'Admin').toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
-const ADMIN_UPI = process.env.ADMIN_UPI || '';
+const ADMIN_UPI = process.env.ADMIN_UPI || 'visit4shankar-1@okhdfcbank';
 
 function isAdminRequest(req) {
   return (req.headers['x-user-name'] || '').toLowerCase() === ADMIN_NAME;
@@ -48,6 +48,20 @@ async function initDB() {
       added_by TEXT,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
+
+    -- Associate-initiated GPay top-ups, credited only once Admin approves
+    CREATE TABLE IF NOT EXISTS topup_requests (
+      id SERIAL PRIMARY KEY,
+      user_name TEXT NOT NULL,
+      amount NUMERIC(10,2) NOT NULL,
+      utr TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      decided_at TIMESTAMP,
+      decided_by TEXT,
+      topup_id INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS topup_requests_utr_active ON topup_requests (utr) WHERE status <> 'rejected';
   `);
   console.log('☕ Database ready');
 }
@@ -349,7 +363,17 @@ app.get('/api/wallet/:name', async (req, res) => {
   const name = req.params.name;
   try {
     const w = (await computeWallets([name]))[name];
-    res.json({ userName: name, credited: w.credited, spent: w.spent, balance: w.balance, ledger: w.ledger.slice(0, 60) });
+    const { rows: requests } = await pool.query(
+      `SELECT id, amount, utr, status, created_at, decided_at FROM topup_requests
+       WHERE user_name = $1 AND (status = 'pending' OR created_at > NOW() - INTERVAL '14 days')
+       ORDER BY created_at DESC LIMIT 10`,
+      [name]
+    );
+    res.json({
+      userName: name, credited: w.credited, spent: w.spent, balance: w.balance, ledger: w.ledger.slice(0, 60),
+      upiId: ADMIN_UPI, topupAmount: DEFAULT_TOPUP,
+      topupRequests: requests.map(r => ({ ...r, amount: Number(r.amount) }))
+    });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'DB error' });
@@ -402,6 +426,85 @@ app.delete('/api/wallet/topup/:id', async (req, res) => {
   if (!isAdminRequest(req)) return res.status(403).json({ error: 'Admin only' });
   try {
     await pool.query('DELETE FROM wallet_topups WHERE id = $1', [req.params.id]);
+    // If the undone credit came from an approved GPay request, mark that request rejected
+    await pool.query(
+      `UPDATE topup_requests SET status = 'rejected', decided_at = NOW(), decided_by = $2 WHERE topup_id = $1`,
+      [req.params.id, req.headers['x-user-name']]
+    );
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// ── GPay top-up requests ─────────────────────────────────
+
+// POST /api/topup-requests — associate reports a GPay payment (always DEFAULT_TOPUP) with its UPI transaction ID
+app.post('/api/topup-requests', async (req, res) => {
+  const userName = (req.body.userName || '').trim();
+  const utr = String(req.body.utr || '').replace(/\s+/g, '');
+  if (!userName || userName.toLowerCase() === ADMIN_NAME) return res.status(400).json({ error: 'Invalid user' });
+  if (!/^\d{12}$/.test(utr)) return res.status(400).json({ error: 'Enter the 12-digit UPI transaction ID from GPay' });
+  try {
+    const { rows } = await pool.query(
+      'INSERT INTO topup_requests (user_name, amount, utr) VALUES ($1, $2, $3) RETURNING id',
+      [userName, DEFAULT_TOPUP, utr]
+    );
+    res.json({ success: true, id: rows[0].id });
+  } catch (e) {
+    if (e.code === '23505') return res.status(409).json({ error: 'This transaction ID has already been submitted' });
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// GET /api/topup-requests — admin only, pending requests awaiting approval
+app.get('/api/topup-requests', async (req, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, user_name, amount, utr, created_at FROM topup_requests WHERE status = 'pending' ORDER BY created_at ASC`
+    );
+    res.json(rows.map(r => ({ id: r.id, userName: r.user_name, amount: Number(r.amount), utr: r.utr, createdAt: r.created_at })));
+  } catch (e) {
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// POST /api/topup-requests/:id/approve — admin only, credits the wallet exactly once
+app.post('/api/topup-requests/:id/approve', async (req, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'Admin only' });
+  const admin = req.headers['x-user-name'];
+  try {
+    // Single statement so the status flip and the credit happen together, and only from 'pending'
+    const { rows } = await pool.query(
+      `WITH r AS (
+         UPDATE topup_requests SET status = 'approved', decided_at = NOW(), decided_by = $2
+         WHERE id = $1 AND status = 'pending' RETURNING user_name, amount
+       )
+       INSERT INTO wallet_topups (user_name, amount, added_by)
+       SELECT user_name, amount, $2 FROM r RETURNING id, user_name`,
+      [req.params.id, admin]
+    );
+    if (rows.length === 0) return res.status(409).json({ error: 'Request is no longer pending' });
+    await pool.query('UPDATE topup_requests SET topup_id = $2 WHERE id = $1', [req.params.id, rows[0].id]);
+    const userName = rows[0].user_name;
+    const w = (await computeWallets([userName]))[userName];
+    res.json({ success: true, userName, balance: w.balance });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// POST /api/topup-requests/:id/reject — admin only
+app.post('/api/topup-requests/:id/reject', async (req, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'Admin only' });
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE topup_requests SET status = 'rejected', decided_at = NOW(), decided_by = $2 WHERE id = $1 AND status = 'pending'`,
+      [req.params.id, req.headers['x-user-name']]
+    );
+    if (rowCount === 0) return res.status(409).json({ error: 'Request is no longer pending' });
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: 'DB error' });
