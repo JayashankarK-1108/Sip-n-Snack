@@ -297,28 +297,20 @@ function sessionSnackShares(dayOrders) {
   return shares;
 }
 
-// Wallets start on the date of the very first top-up; earlier orders were settled under the old weekly payments
-async function walletStartDate() {
-  const { rows } = await pool.query('SELECT MIN(created_at) AS first FROM wallet_topups');
-  return rows[0].first ? istDate(rows[0].first) : null;
-}
-
-// Returns { [name]: { credited, spent, balance, ledger } } — ledger is newest first, each entry with running balance
+// Returns { [name]: { credited, spent, balance, ledger } } — ledger is newest first, each entry with running balance.
+// Every order is deducted, even before the associate's first top-up, so ordering without credit goes negative
+// and the next top-up settles it.
 async function computeWallets(names) {
   const result = {};
   names.forEach(n => { result[n] = { credited: 0, spent: 0, balance: 0, ledger: [] }; });
   if (names.length === 0) return result;
-
-  const startDate = await walletStartDate();
-  if (!startDate) return result;
 
   const { rows: topups } = await pool.query(
     'SELECT id, user_name, amount, added_by, created_at FROM wallet_topups WHERE user_name = ANY($1) ORDER BY created_at ASC',
     [names]
   );
   const { rows: orderRows } = await pool.query(
-    'SELECT name, date, time, items FROM orders WHERE date >= $1 ORDER BY date ASC, created_at ASC',
-    [startDate]
+    'SELECT name, date, time, items FROM orders ORDER BY date ASC, created_at ASC'
   );
   const orders = orderRows.map(o => ({ ...o, items: JSON.parse(o.items) }));
 
