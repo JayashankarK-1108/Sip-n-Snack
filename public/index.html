@@ -666,6 +666,34 @@
     .btn-topup-submit:disabled { opacity: 0.6; cursor: default; }
     .btn-topup-cancel { background: none; border: none; color: var(--cream); opacity: 0.6; font-size: 0.78rem; margin-top: 0.6rem; cursor: pointer; padding: 0; text-decoration: underline; }
 
+    .topup-amount-note { font-size: 0.75rem; opacity: 0.65; margin-top: 0.4rem; text-align: center; }
+
+    /* ── Wallet report (admin) ── */
+    .wallet-admin-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+    .btn-report, .btn-report-csv {
+      background: var(--espresso); color: var(--gold); border: none; border-radius: 8px;
+      padding: 0.5rem 1rem; font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-report:hover, .btn-report-csv:hover { opacity: 0.9; }
+    .btn-report-csv { margin-top: 1rem; }
+    .btn-report-back { background: none; border: none; color: var(--coffee); font-weight: 600; font-size: 0.875rem; cursor: pointer; padding: 0; }
+    .report-month {
+      padding: 0.4rem 0.6rem; border-radius: 8px; border: 1.5px solid rgba(107,61,46,0.2);
+      font-family: 'DM Sans', sans-serif; font-size: 0.85rem; color: var(--espresso); background: #fff;
+    }
+    .report-summary { margin-top: 0; margin-bottom: 1.25rem; }
+    .report-table-wrap { overflow-x: auto; background: var(--card-bg); border-radius: 14px; box-shadow: 0 2px 12px var(--shadow); }
+    .report-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; white-space: nowrap; }
+    .report-table th, .report-table td { padding: 0.65rem 0.9rem; text-align: right; }
+    .report-table th:first-child, .report-table td:first-child { text-align: left; }
+    .report-table thead th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); border-bottom: 1px solid rgba(107,61,46,0.12); }
+    .report-table tbody tr + tr td { border-top: 1px solid rgba(107,61,46,0.06); }
+    .report-table tbody td:first-child { font-weight: 600; color: var(--espresso); }
+    .report-table tfoot td { font-weight: 700; border-top: 1.5px solid rgba(107,61,46,0.2); color: var(--espresso); }
+    .report-closing { font-weight: 700; color: var(--coffee); }
+    .report-negative { color: #c0392b; }
+    .report-days { display: block; font-size: 0.7rem; color: var(--muted); }
+
     /* ── Pending top-ups (admin) ── */
     .payment-user-row.pending-topup { border-left-color: var(--gold); }
     .btn-reject-topup {
@@ -1056,7 +1084,7 @@
   <div class="panel" id="panelWallet">
     <div class="order-header">
       <h2 id="walletTitle">👛 My Wallet</h2>
-      <p id="walletSubtitle">Tap Top up to pay ₹400 via GPay. Every order is deducted from your balance.</p>
+      <p id="walletSubtitle">Top up via GPay to bring your wallet back to ₹400. Every order is deducted from your balance.</p>
     </div>
     <div id="walletContent"><div class="loading">Loading...</div></div>
   </div>
@@ -1217,7 +1245,7 @@ function setUser(name, animated, adminFlag) {
   document.getElementById('walletTitle').textContent = isAdmin ? '👛 Associate Wallets' : '👛 My Wallet';
   document.getElementById('walletSubtitle').textContent = isAdmin
     ? 'Top up an associate when they hand over cash. Orders are deducted automatically.'
-    : 'Tap Top up to pay ₹400 via GPay. Every order is deducted from your balance.';
+    : 'Top up via GPay to bring your wallet back to ₹400. Every order is deducted from your balance.';
 
   showPanel('panelOrder');
   document.getElementById('panelLogin').style.display = 'none';
@@ -1795,10 +1823,12 @@ async function loadUserWallet() {
   try {
     const res = await fetch(`${API}/api/wallet/${encodeURIComponent(currentUser)}`);
     if (!res.ok) throw new Error();
-    const { spent, balance, ledger, payPhone, topupAmount, topupRequests = [] } = await res.json();
+    const { spent, balance, ledger, payPhone, topupAmount, topupTarget, topupRequests = [] } = await res.json();
     setWalletBar(balance);
     walletPayPhone = payPhone;
     walletTopupAmount = topupAmount;
+    walletTopupTarget = topupTarget;
+    walletBalance = balance;
 
     const entries = ledger.map(e => {
       if (e.type === 'topup') {
@@ -1849,7 +1879,9 @@ async function loadUserWallet() {
 
 // ── GPay Top-up (user) ──────────────────────────────
 let walletPayPhone = '';
-let walletTopupAmount = 400;
+let walletTopupAmount = 400;   // what's due now: target minus current balance
+let walletTopupTarget = 400;
+let walletBalance = 0;
 const GPAY_ANDROID_PACKAGE = 'com.google.android.apps.nbu.paisa.user';
 
 // UPI payment links need a UPI ID, so for a phone number we just open GPay and the user picks "Pay phone number"
@@ -1887,12 +1919,22 @@ function topupStatusHTML(requests) {
   if (pending) {
     html += `<div class="topup-status pending">⏳ Top-up of ${fmtMoney(pending.amount)} is waiting for Admin approval
       <span>Submitted ${new Date(pending.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`;
+  } else if (walletTopupAmount <= 0) {
+    html += `<div class="topup-status success">👛 Your wallet is at ${fmtMoney(walletBalance)}. No top-up needed.</div>`;
   } else if (walletPayPhone) {
     html += `
       <button class="btn-topup" id="btnTopup" onclick="openTopup()">➕ Top up ${fmtMoney(walletTopupAmount)}</button>
+      <div class="topup-amount-note">${topupAmountNote()}</div>
       <div class="topup-panel" id="topupPanel" style="display:none;"></div>`;
   }
   return html;
+}
+
+// Explains why the top-up isn't a flat ₹400
+function topupAmountNote() {
+  if (walletBalance > 0) return `You have ${fmtMoney(walletBalance)} left, so pay ${fmtMoney(walletTopupAmount)} to bring your wallet back to ${fmtMoney(walletTopupTarget)}`;
+  if (walletBalance < 0) return `Includes ${fmtMoney(-walletBalance)} you owe, so your wallet comes back to ${fmtMoney(walletTopupTarget)}`;
+  return `Brings your wallet to ${fmtMoney(walletTopupTarget)}`;
 }
 
 function openTopup() {
@@ -2044,7 +2086,7 @@ async function loadAdminWallets() {
           <div class="payment-user-right">
             <div class="payment-user-total ${u.balance < 0 ? 'negative' : u.balance === 0 ? 'zero' : ''}">${fmtMoney(u.balance)}</div>
             <div class="topup-controls">
-              <input type="number" class="topup-amount" id="topup-amt-${idx}" value="${defaultTopup}" min="1" max="10000" />
+              <input type="number" class="topup-amount" id="topup-amt-${idx}" value="${u.topupDue > 0 ? u.topupDue : ''}" placeholder="${u.topupDue > 0 ? '' : 'Full'}" min="1" max="10000" title="Amount needed to bring the wallet back to ₹${defaultTopup}" />
               <button class="btn-mark-paid" id="topup-btn-${idx}"
                 onclick="topupWallet('${u.userName.replace(/'/g, "\\'")}', ${idx})">+ Add</button>
             </div>
@@ -2053,6 +2095,9 @@ async function loadAdminWallets() {
     }).join('');
 
     content.innerHTML = `
+      <div class="wallet-admin-toolbar" style="justify-content:flex-end;">
+        <button class="btn-report" onclick="loadWalletReport()">📊 Report</button>
+      </div>
       ${pendingTopupsHTML(pending)}
       <div class="admin-payments-summary">
         <span>${users.length} associates${overdrawn ? ` · <strong>${overdrawn} overdrawn</strong>` : ''}</span>
@@ -2085,6 +2130,90 @@ async function topupWallet(userName, idx) {
     showToast('Failed to top up.', 'error');
     btn.textContent = '+ Add'; btn.disabled = false;
   }
+}
+
+// ── Wallet Report (admin) ───────────────────────────
+let lastWalletReport = null;
+
+function currentISTMonth() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 7);
+}
+
+function monthLabel(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
+async function loadWalletReport(month = currentISTMonth()) {
+  const content = document.getElementById('walletContent');
+  content.innerHTML = '<div class="loading">Loading report...</div>';
+  try {
+    const res = await fetch(`${API}/api/wallets/report?month=${month}`, { headers: { 'x-user-name': currentUser } });
+    if (!res.ok) throw new Error();
+    const report = lastWalletReport = await res.json();
+    const { users, totals, topupTarget } = report;
+    const money = n => `<span class="${n < 0 ? 'report-negative' : ''}">${fmtMoney(n)}</span>`;
+
+    const rows = users.map(u => `
+      <tr>
+        <td>${u.userName}</td>
+        <td>${money(u.opening)}</td>
+        <td>${u.toppedUp ? `+${fmtMoney(u.toppedUp)}` : '—'}</td>
+        <td>${u.spent ? `−${fmtMoney(u.spent)}` : '—'}<span class="report-days">${u.daysOrdered ? `${u.daysOrdered} day${u.daysOrdered !== 1 ? 's' : ''}` : ''}</span></td>
+        <td class="report-closing">${money(u.closing)}</td>
+        <td>${u.nextTopup > 0 ? fmtMoney(u.nextTopup) : 'Full'}</td>
+      </tr>`).join('');
+
+    content.innerHTML = `
+      <div class="wallet-admin-toolbar">
+        <button class="btn-report-back" onclick="loadAdminWallets()">← Back to wallets</button>
+        <input type="month" class="report-month" value="${report.month}" max="${currentISTMonth()}"
+          onchange="if (this.value) loadWalletReport(this.value)" />
+      </div>
+      <div class="week-summary-card report-summary">
+        <h3>📊 Expense Report · ${monthLabel(report.month)}</h3>
+        <div class="week-summary-row"><span>💵 Topped up this month</span><span>${fmtMoney(totals.toppedUp)}</span></div>
+        <div class="week-summary-row"><span>☕ Spent this month</span><span>${fmtMoney(totals.spent)}</span></div>
+        <div class="week-summary-row total"><span>👛 Remaining in all wallets</span><span>${fmtMoney(totals.closing)}</span></div>
+        <div class="week-summary-row"><span>To collect for next ${fmtMoney(topupTarget)} top-up</span><span>${fmtMoney(totals.nextTopup)}</span></div>
+      </div>
+      ${users.length ? `
+      <div class="report-table-wrap">
+        <table class="report-table">
+          <thead><tr><th>Associate</th><th>Opening</th><th>Topped up</th><th>Spent</th><th>Remaining</th><th>Next top-up</th></tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr>
+            <td>Total</td><td>${money(totals.opening)}</td><td>+${fmtMoney(totals.toppedUp)}</td>
+            <td>−${fmtMoney(totals.spent)}</td><td class="report-closing">${money(totals.closing)}</td><td>${fmtMoney(totals.nextTopup)}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+      <button class="btn-report-csv" onclick="downloadWalletReportCsv()">⬇ Download CSV</button>`
+      : `<div class="no-orders"><div class="icon">🍃</div><p>No wallet activity in ${monthLabel(report.month)}.</p></div>`}`;
+  } catch(e) {
+    content.innerHTML = `
+      <div class="wallet-admin-toolbar"><button class="btn-report-back" onclick="loadAdminWallets()">← Back to wallets</button></div>
+      <div class="no-orders"><div class="icon">⚠️</div><p>Could not load the report.</p></div>`;
+  }
+}
+
+function downloadWalletReportCsv() {
+  if (!lastWalletReport) return;
+  const { month, users, totals } = lastWalletReport;
+  const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [
+    ['Associate', 'Opening balance', 'Topped up', 'Spent', 'Days ordered', 'Remaining balance', 'Next top-up due'],
+    ...users.map(u => [u.userName, u.opening, u.toppedUp, u.spent, u.daysOrdered, u.closing, u.nextTopup]),
+    ['Total', totals.opening, totals.toppedUp, totals.spent, '', totals.closing, totals.nextTopup]
+  ].map(r => r.map(cell).join(','));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `sip-n-snack-wallet-report-${month}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 async function undoTopup(id, userName) {

@@ -265,6 +265,11 @@ const SNACK_IDS = new Set([
 ]);
 const DEFAULT_TOPUP = 400;
 
+// Top-ups bring the wallet back up to DEFAULT_TOPUP: ₹45 left → pay ₹355; −₹34 owed → pay ₹434
+function topupDue(balance) {
+  return Math.max(0, Math.round((DEFAULT_TOPUP - balance) * 100) / 100);
+}
+
 function srvItemPrice(id) { return PRICES[id] || 0; }
 // Price stored on the order item wins; older orders fall back to the current price list
 function srvLinePrice(i) { return (Number.isFinite(i.price) ? i.price : srvItemPrice(i.id)) * i.qty; }
@@ -367,8 +372,39 @@ app.get('/api/wallet/:name', async (req, res) => {
     );
     res.json({
       userName: name, credited: w.credited, spent: w.spent, balance: w.balance, ledger: w.ledger.slice(0, 60),
-      payPhone: ADMIN_PAY_PHONE, topupAmount: DEFAULT_TOPUP,
+      payPhone: ADMIN_PAY_PHONE, topupAmount: topupDue(w.balance), topupTarget: DEFAULT_TOPUP,
       topupRequests: requests.map(r => ({ ...r, amount: Number(r.amount) }))
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'DB error' });
+  }
+});
+
+// GET /api/wallets/report?month=YYYY-MM — admin only, per-associate opening, top-ups, spent and closing for a month
+app.get('/api/wallets/report', async (req, res) => {
+  if (!isAdminRequest(req)) return res.status(403).json({ error: 'Admin only' });
+  const month = req.query.month || istDate(new Date()).slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Invalid month' });
+  try {
+    const { rows } = await pool.query('SELECT name FROM users ORDER BY name ASC');
+    const names = rows.map(r => r.name).filter(n => n.toLowerCase() !== ADMIN_NAME);
+    const wallets = await computeWallets(names);
+    const signed = e => (e.type === 'topup' ? e.amount : -e.amount);
+    const users = names.map(name => {
+      const ledger = wallets[name].ledger;
+      const opening = ledger.filter(e => e.date < month).reduce((s, e) => s + signed(e), 0);
+      const inMonth = ledger.filter(e => e.date.startsWith(month));
+      const toppedUp = inMonth.filter(e => e.type === 'topup').reduce((s, e) => s + e.amount, 0);
+      const spent = inMonth.filter(e => e.type === 'day').reduce((s, e) => s + e.amount, 0);
+      const daysOrdered = inMonth.filter(e => e.type === 'day').length;
+      const closing = opening + toppedUp - spent;
+      return { userName: name, opening, toppedUp, spent, daysOrdered, closing, nextTopup: topupDue(closing) };
+    }).filter(u => u.opening || u.toppedUp || u.spent);
+    const sum = k => users.reduce((s, u) => s + u[k], 0);
+    res.json({
+      month, topupTarget: DEFAULT_TOPUP, users,
+      totals: { opening: sum('opening'), toppedUp: sum('toppedUp'), spent: sum('spent'), closing: sum('closing'), nextTopup: sum('nextTopup') }
     });
   } catch (e) {
     console.error(e);
@@ -388,7 +424,7 @@ app.get('/api/wallets', async (req, res) => {
       users: names.map(name => {
         const w = wallets[name];
         const lastTopup = w.ledger.find(e => e.type === 'topup') || null;
-        return { userName: name, credited: w.credited, spent: w.spent, balance: w.balance, lastTopup };
+        return { userName: name, credited: w.credited, spent: w.spent, balance: w.balance, topupDue: topupDue(w.balance), lastTopup };
       })
     });
   } catch (e) {
@@ -435,17 +471,20 @@ app.delete('/api/wallet/topup/:id', async (req, res) => {
 
 // ── GPay top-up requests ─────────────────────────────────
 
-// POST /api/topup-requests — associate confirms they've paid DEFAULT_TOPUP via GPay; one pending request at a time
+// POST /api/topup-requests — associate confirms they've paid via GPay the amount that brings the wallet back to
+// DEFAULT_TOPUP (worked out here from the current balance, not trusted from the client); one pending request at a time
 app.post('/api/topup-requests', async (req, res) => {
   const userName = (req.body.userName || '').trim();
   if (!userName || userName.toLowerCase() === ADMIN_NAME) return res.status(400).json({ error: 'Invalid user' });
   if (req.body.paid !== true) return res.status(400).json({ error: 'Tick "I have paid" before submitting' });
   try {
+    const due = topupDue((await computeWallets([userName]))[userName].balance);
+    if (due <= 0) return res.status(400).json({ error: `Your wallet already has ₹${DEFAULT_TOPUP}. No top-up needed.` });
     const { rows } = await pool.query(
       `INSERT INTO topup_requests (user_name, amount)
        SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM topup_requests WHERE user_name = $1 AND status = 'pending')
        RETURNING id`,
-      [userName, DEFAULT_TOPUP]
+      [userName, due]
     );
     if (rows.length === 0) return res.status(409).json({ error: 'You already have a top-up waiting for Admin approval' });
     res.json({ success: true, id: rows[0].id });
